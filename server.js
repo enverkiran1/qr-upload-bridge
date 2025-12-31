@@ -17,13 +17,12 @@ const APP_SECRET = process.env.APP_SECRET || "CHANGE_ME_SECRET";
 // Token ömrü (ms) — 10 dakika
 const TOKEN_TTL_MS = 10 * 60 * 1000;
 
-// RAM’de kuyruk (basit). Render free restart olursa kaybolur; istersen sonra storage ekleriz.
+// RAM’de kuyruk (basit). Render free restart olursa kaybolur.
 const sessions = new Map();
 /*
 sessions[token] = {
   createdAt,
   expiresAt,
-  consumed: false,
   queue: [ { id, filename, mime, bytesBase64, ts } ],
 }
 */
@@ -157,7 +156,29 @@ app.post("/api/upload/:token", (req, res) => {
   res.json({ ok: true, id });
 });
 
-// --------- 4) PC: yeni foto var mı? (poll) ---------
+// --------- 4b) PC: yeni foto var mı? (poll) - BINARY ---------
+app.get("/api/pullbin/:token", (req, res) => {
+  const token = req.params.token;
+  const s = sessions.get(token);
+  if (!s || s.expiresAt <= now()) {
+    return res.status(410).end();
+  }
+
+  if (!s.queue.length) {
+    return res.status(204).end(); // no content
+  }
+
+  const item = s.queue.shift();
+  const buf = Buffer.from(item.bytesBase64, "base64");
+
+  res.setHeader("Content-Type", "application/octet-stream");
+  res.setHeader("X-Filename", item.filename || "phone.jpg");
+  res.setHeader("X-Mime", item.mime || "image/jpeg");
+  res.setHeader("Content-Length", String(buf.length));
+  res.status(200).send(buf);
+});
+
+// --------- 4) PC: yeni foto var mı? (poll) - JSON (eski yöntem, kalsın) ---------
 app.get("/api/pull/:token", (req, res) => {
   const token = req.params.token;
   const s = sessions.get(token);
@@ -171,7 +192,6 @@ app.get("/api/pull/:token", (req, res) => {
 
   const item = s.queue.shift();
 
-  // JSON döndürüyoruz (C# kolay alsın)
   res.json({
     ok: true,
     id: item.id,
